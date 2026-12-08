@@ -1,0 +1,943 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "User Private Profile",
+      "description": "PII-isolated Google authenticated user profile for IMC Cloud Sync.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "defaultWorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "linkedImcUserId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "defaultWorkspaceId", "createdAt", "updatedAt"]
+    },
+    "WorkspaceConfig": {
+      "title": "Workspace Configuration",
+      "description": "Organizational governance configuration for cross-device IMC cloud sync.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "currencyCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 8
+        },
+        "fiscalYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}$"
+        },
+        "employeeToEmployeeMessaging": {
+          "type": "boolean"
+        },
+        "requireReceiptThresholdEtb": {
+          "type": "number"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "firmName",
+        "currencyCode",
+        "fiscalYear",
+        "employeeToEmployeeMessaging",
+        "requireReceiptThresholdEtb",
+        "maintenanceMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "Workspace Member",
+      "description": "Authorized device/user membership link for a synchronized IMC workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "imcRole": {
+          "type": "string",
+          "enum": ["principal", "tech_advisor", "receptionist", "employee"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "workspaceId", "displayName", "imcRole", "status", "createdAt", "updatedAt"]
+    },
+    "SyncedStaffProfile": {
+      "title": "Synced Staff Profile",
+      "description": "Non-PII operational directory record synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["principal", "tech_advisor", "receptionist", "employee"]
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "jobTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "isHiddenFromDirectory": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "username",
+        "fullName",
+        "role",
+        "department",
+        "jobTitle",
+        "isActive",
+        "isHiddenFromDirectory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedLeaveRequest": {
+      "title": "Synced Leave Request",
+      "description": "Staff leave request synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "employeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "employeeTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "returnDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "reviewedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "reviewNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "userId",
+        "employeeName",
+        "employeeTitle",
+        "department",
+        "startDate",
+        "returnDate",
+        "reason",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedExpenseRequest": {
+      "title": "Synced Expense Request",
+      "description": "Expense authorization request synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "requesterRole": {
+          "type": "string",
+          "enum": ["principal", "tech_advisor", "receptionist", "employee"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "requestedAmount": {
+          "type": "number"
+        },
+        "approvedAmount": {
+          "type": "number"
+        },
+        "submissionDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending_approval",
+            "approved",
+            "rejected",
+            "awaiting_payment",
+            "paid",
+            "payment_verification_required"
+          ]
+        },
+        "approvedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "approvedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "rejectionReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "requesterId",
+        "requesterName",
+        "requesterRole",
+        "description",
+        "category",
+        "requestedAmount",
+        "submissionDate",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedPaymentRecord": {
+      "title": "Synced Payment Record",
+      "description": "Treasury disbursement and verification record synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "expenseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paidBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paidByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "authorizedAmount": {
+          "type": "number"
+        },
+        "actualAmountPaid": {
+          "type": "number"
+        },
+        "paymentDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "paymentReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "receiptFileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["verified", "flagged", "pending_review"]
+        },
+        "discrepancyFlags": {
+          "type": "array"
+        },
+        "verifiedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "verifiedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "verificationNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "expenseId",
+        "paidBy",
+        "paidByName",
+        "authorizedAmount",
+        "actualAmountPaid",
+        "paymentDate",
+        "paymentMethod",
+        "paymentReference",
+        "notes",
+        "verificationStatus",
+        "discrepancyFlags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedSummons": {
+      "title": "Synced Summons",
+      "description": "Executive summons and response state synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issuedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issuedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "recipientRole": {
+          "type": "string",
+          "enum": ["principal", "tech_advisor", "receptionist", "employee"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "delayed_10m", "delayed_15m"]
+        },
+        "responseType": {
+          "type": "string",
+          "enum": ["none", "accepted", "request_10_min", "request_15_min"]
+        },
+        "responseNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "issuedBy",
+        "issuedByName",
+        "recipientId",
+        "recipientName",
+        "recipientRole",
+        "reason",
+        "message",
+        "status",
+        "responseType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedMeetingRequest": {
+      "title": "Synced Meeting Request",
+      "description": "Meeting coordination request synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "requesterRole": {
+          "type": "string",
+          "enum": ["principal", "tech_advisor", "receptionist", "employee"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "requestedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "rejected", "clarification_requested"]
+        },
+        "decisionNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "decidedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "decidedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "requesterId",
+        "requesterName",
+        "requesterRole",
+        "reason",
+        "explanation",
+        "requestedDate",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedMaintenanceRecord": {
+      "title": "Synced Technical Maintenance Record",
+      "description": "Computer and infrastructure maintenance expenditure record synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submittedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submittedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "itemDescription": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "estimatedCost": {
+          "type": "number"
+        },
+        "actualCost": {
+          "type": "number"
+        },
+        "receiptAvailable": {
+          "type": "boolean"
+        },
+        "receiptFileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "noReceiptReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "submissionDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "completed"]
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "reviewedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "reviewNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "submittedBy",
+        "submittedByName",
+        "category",
+        "itemDescription",
+        "estimatedCost",
+        "receiptAvailable",
+        "submissionDate",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedAuditLog": {
+      "title": "Synced Audit Log",
+      "description": "Append-only immutable audit log entry synchronized to cloud.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "userRole": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "affectedRecord": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerUid", "userId", "userName", "userRole", "action", "module", "affectedRecord", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "PII-isolated authenticated user profile."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceConfig" },
+      "description": "Firm-level organizational configuration for cross-device sync."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Active cloud-sync workspace membership records."
+    },
+    "/workspaces/{workspaceId}/staffProfiles/{staffId}": {
+      "schema": { "$ref": "#/entities/SyncedStaffProfile" },
+      "description": "Non-PII staff directory metadata."
+    },
+    "/workspaces/{workspaceId}/leaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/SyncedLeaveRequest" },
+      "description": "Synchronized leave requests."
+    },
+    "/workspaces/{workspaceId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/SyncedExpenseRequest" },
+      "description": "Synchronized expense authorization requests."
+    },
+    "/workspaces/{workspaceId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SyncedPaymentRecord" },
+      "description": "Synchronized payment disbursement and verification records."
+    },
+    "/workspaces/{workspaceId}/summons/{summonsId}": {
+      "schema": { "$ref": "#/entities/SyncedSummons" },
+      "description": "Synchronized executive summons records."
+    },
+    "/workspaces/{workspaceId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/SyncedMeetingRequest" },
+      "description": "Synchronized meeting requests."
+    },
+    "/workspaces/{workspaceId}/maintenance/{maintId}": {
+      "schema": { "$ref": "#/entities/SyncedMaintenanceRecord" },
+      "description": "Synchronized technical maintenance records."
+    },
+    "/workspaces/{workspaceId}/auditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/SyncedAuditLog" },
+      "description": "Append-only immutable audit log trail."
+    }
+  }
+}

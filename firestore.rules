@@ -1,0 +1,654 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPERS (PHASE 3) ====================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'nexgriddigital@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalText(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidImcRole(role) {
+      return role in ['principal', 'tech_advisor', 'receptionist', 'employee'];
+    }
+
+    function workspaceExists(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId));
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isVerifiedUser() &&
+        workspaceExists(workspaceId) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function canReadWorkspaceData(workspaceId) {
+      return isVerifiedUser() && (
+        isAdmin() ||
+        isWorkspaceOwner(workspaceId) ||
+        isWorkspaceMember(workspaceId)
+      );
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'defaultWorkspaceId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'defaultWorkspaceId', 'linkedImcUserId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidId(data.defaultWorkspaceId) &&
+        isOptionalText(data, 'linkedImcUserId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceConfig(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'firmName', 'currencyCode', 'fiscalYear',
+          'employeeToEmployeeMessaging', 'requireReceiptThresholdEtb', 'maintenanceMode',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'firmName', 'currencyCode', 'fiscalYear',
+          'employeeToEmployeeMessaging', 'requireReceiptThresholdEtb', 'maintenanceMode',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.firmName is string && data.firmName.size() >= 2 && data.firmName.size() <= 160 &&
+        data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 8 &&
+        data.fiscalYear is string && data.fiscalYear.size() >= 4 && data.fiscalYear.size() <= 10 && data.fiscalYear.matches('^[0-9]{4}$') &&
+        data.employeeToEmployeeMessaging is bool &&
+        data.requireReceiptThresholdEtb is number && data.requireReceiptThresholdEtb >= 0 &&
+        data.maintenanceMode is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data) {
+      return data.keys().hasAll(['uid', 'workspaceId', 'displayName', 'imcRole', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'workspaceId', 'displayName', 'imcRole', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.workspaceId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidImcRole(data.imcRole) &&
+        data.status in ['active', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedStaffProfile(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'username', 'fullName', 'role', 'department', 'jobTitle',
+          'isActive', 'isHiddenFromDirectory', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'username', 'fullName', 'role', 'department', 'jobTitle',
+          'isActive', 'isHiddenFromDirectory', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        isValidImcRole(data.role) &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 120 &&
+        data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 120 &&
+        data.isActive is bool &&
+        data.isHiddenFromDirectory is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedLeaveRequest(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'userId', 'employeeName', 'employeeTitle', 'department',
+          'startDate', 'returnDate', 'reason', 'notes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'userId', 'employeeName', 'employeeTitle', 'department',
+          'startDate', 'returnDate', 'reason', 'notes', 'status',
+          'reviewedBy', 'reviewedByName', 'reviewNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.userId) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+        data.employeeTitle is string && data.employeeTitle.size() >= 1 && data.employeeTitle.size() <= 120 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 120 &&
+        isValidDateStr(data.startDate) &&
+        isValidDateStr(data.returnDate) &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isOptionalText(data, 'reviewedBy', 128) &&
+        isOptionalText(data, 'reviewedByName', 120) &&
+        isOptionalText(data, 'reviewNotes', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedExpenseRequest(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'requesterId', 'requesterName', 'requesterRole', 'description',
+          'category', 'requestedAmount', 'submissionDate', 'notes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'requesterId', 'requesterName', 'requesterRole', 'description',
+          'category', 'requestedAmount', 'approvedAmount', 'submissionDate', 'notes', 'status',
+          'approvedBy', 'approvedByName', 'rejectionReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.requesterId) &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 120 &&
+        isValidImcRole(data.requesterRole) &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 120 &&
+        data.requestedAmount is number && data.requestedAmount > 0 &&
+        (!('approvedAmount' in data) || (data.approvedAmount is number && data.approvedAmount >= 0)) &&
+        isValidDateStr(data.submissionDate) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.status in ['pending_approval', 'approved', 'rejected', 'awaiting_payment', 'paid', 'payment_verification_required'] &&
+        isOptionalText(data, 'approvedBy', 128) &&
+        isOptionalText(data, 'approvedByName', 120) &&
+        isOptionalText(data, 'rejectionReason', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedPaymentRecord(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'expenseId', 'paidBy', 'paidByName', 'authorizedAmount',
+          'actualAmountPaid', 'paymentDate', 'paymentMethod', 'paymentReference',
+          'notes', 'verificationStatus', 'discrepancyFlags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'expenseId', 'paidBy', 'paidByName', 'authorizedAmount',
+          'actualAmountPaid', 'paymentDate', 'paymentMethod', 'paymentReference', 'receiptFileName',
+          'notes', 'verificationStatus', 'discrepancyFlags', 'verifiedBy', 'verifiedByName',
+          'verificationNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.expenseId) &&
+        isValidId(data.paidBy) &&
+        data.paidByName is string && data.paidByName.size() >= 1 && data.paidByName.size() <= 120 &&
+        data.authorizedAmount is number && data.authorizedAmount >= 0 &&
+        data.actualAmountPaid is number && data.actualAmountPaid > 0 &&
+        isValidDateStr(data.paymentDate) &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 80 &&
+        data.paymentReference is string && data.paymentReference.size() <= 120 &&
+        isOptionalText(data, 'receiptFileName', 200) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.verificationStatus in ['verified', 'flagged', 'pending_review'] &&
+        data.discrepancyFlags is list &&
+        data.discrepancyFlags.size() <= 5 &&
+        data.discrepancyFlags.hasOnly(['AMOUNT_DISCREPANCY', 'MISSING_RECEIPT', 'DUPLICATE_REFERENCE']) &&
+        isOptionalText(data, 'verifiedBy', 128) &&
+        isOptionalText(data, 'verifiedByName', 120) &&
+        isOptionalText(data, 'verificationNotes', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedSummons(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'issuedBy', 'issuedByName', 'recipientId', 'recipientName',
+          'recipientRole', 'reason', 'message', 'status', 'responseType', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'issuedBy', 'issuedByName', 'recipientId', 'recipientName',
+          'recipientRole', 'reason', 'message', 'status', 'responseType', 'responseNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.issuedBy) &&
+        data.issuedByName is string && data.issuedByName.size() >= 1 && data.issuedByName.size() <= 120 &&
+        isValidId(data.recipientId) &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 120 &&
+        isValidImcRole(data.recipientRole) &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 1000 &&
+        data.status in ['pending', 'accepted', 'delayed_10m', 'delayed_15m'] &&
+        data.responseType in ['none', 'accepted', 'request_10_min', 'request_15_min'] &&
+        isOptionalText(data, 'responseNote', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedMeetingRequest(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'requesterId', 'requesterName', 'requesterRole',
+          'reason', 'explanation', 'requestedDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'requesterId', 'requesterName', 'requesterRole',
+          'reason', 'explanation', 'requestedDate', 'status',
+          'decisionNotes', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.requesterId) &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 120 &&
+        isValidImcRole(data.requesterRole) &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200 &&
+        data.explanation is string && data.explanation.size() <= 1000 &&
+        isValidDateStr(data.requestedDate) &&
+        data.status in ['pending', 'accepted', 'rejected', 'clarification_requested'] &&
+        isOptionalText(data, 'decisionNotes', 1000) &&
+        isOptionalText(data, 'decidedBy', 128) &&
+        isOptionalText(data, 'decidedByName', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedMaintenanceRecord(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'submittedBy', 'submittedByName', 'category', 'itemDescription',
+          'estimatedCost', 'receiptAvailable', 'submissionDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'submittedBy', 'submittedByName', 'category', 'itemDescription',
+          'estimatedCost', 'actualCost', 'receiptAvailable', 'receiptFileName', 'noReceiptReason',
+          'submissionDate', 'status', 'reviewedBy', 'reviewedByName', 'reviewNotes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.submittedBy) &&
+        data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 120 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 120 &&
+        data.itemDescription is string && data.itemDescription.size() >= 2 && data.itemDescription.size() <= 300 &&
+        data.estimatedCost is number && data.estimatedCost >= 0 &&
+        (!('actualCost' in data) || (data.actualCost is number && data.actualCost >= 0)) &&
+        data.receiptAvailable is bool &&
+        isOptionalText(data, 'receiptFileName', 200) &&
+        isOptionalText(data, 'noReceiptReason', 500) &&
+        isValidDateStr(data.submissionDate) &&
+        data.status in ['pending', 'approved', 'rejected', 'completed'] &&
+        isOptionalText(data, 'reviewedBy', 128) &&
+        isOptionalText(data, 'reviewedByName', 120) &&
+        isOptionalText(data, 'reviewNotes', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'userId', 'userName', 'userRole', 'action', 'module', 'affectedRecord', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'userId', 'userName', 'userRole', 'action', 'module', 'affectedRecord', 'summary', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        data.userRole is string && data.userRole.size() >= 1 && data.userRole.size() <= 40 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.module is string && data.module.size() >= 1 && data.module.size() <= 80 &&
+        data.affectedRecord is string && data.affectedRecord.size() >= 1 && data.affectedRecord.size() <= 160 &&
+        isOptionalText(data, 'summary', 500) &&
+        data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION MATCH RULES ====================
+
+    // Bootstrapped admins lookup collection (read-only for owner/admins)
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // PII-isolated private user profiles
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserPrivateProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserPrivateProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'defaultWorkspaceId', 'linkedImcUserId', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Synchronized Workspace Root & Subcollections
+    match /workspaces/{workspaceId} {
+      allow get: if isVerifiedUser() && isValidId(workspaceId) && canReadWorkspaceData(workspaceId);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isValidWorkspaceConfig(incoming()) &&
+        incoming().id == workspaceId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isValidWorkspaceConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'firmName', 'currencyCode', 'fiscalYear', 'employeeToEmployeeMessaging',
+            'requireReceiptThresholdEtb', 'maintenanceMode', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+
+      // Membership Gate Subcollection (Non-PII)
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(memberUid) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.uid == request.auth.uid || isWorkspaceOwner(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberUid) &&
+          isValidWorkspaceMember(incoming()) &&
+          incoming().uid == memberUid &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(workspaceId) && (
+            isAdmin() ||
+            (memberUid == request.auth.uid && isWorkspaceOwner(workspaceId)) ||
+            (memberUid == request.auth.uid && incoming().imcRole == 'employee' && incoming().status == 'active')
+          );
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberUid) &&
+          isValidWorkspaceMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isWorkspaceOwner(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'imcRole', 'status', 'updatedAt'])) ||
+            (memberUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Staff Profiles (Non-PII)
+      match /staffProfiles/{staffId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(staffId) &&
+          isValidSyncedStaffProfile(incoming()) &&
+          incoming().id == staffId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(staffId) &&
+          isValidSyncedStaffProfile(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'fullName', 'role', 'department', 'jobTitle', 'isActive', 'isHiddenFromDirectory', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Leave Requests
+      match /leaves/{leaveId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(leaveId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(leaveId) &&
+          isValidSyncedLeaveRequest(incoming()) &&
+          incoming().id == leaveId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(leaveId) &&
+          isValidSyncedLeaveRequest(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (existing().status == 'pending' && existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewedBy', 'reviewedByName', 'reviewNotes', 'notes', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Expense Requests
+      match /expenses/{expenseId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(expenseId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(expenseId) &&
+          isValidSyncedExpenseRequest(incoming()) &&
+          incoming().id == expenseId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(expenseId) &&
+          isValidSyncedExpenseRequest(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (!(existing().status in ['paid', 'rejected']) && existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvedAmount', 'approvedBy', 'approvedByName', 'rejectionReason', 'notes', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Payment Records
+      match /payments/{paymentId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(paymentId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(paymentId) &&
+          isValidSyncedPaymentRecord(incoming()) &&
+          incoming().id == paymentId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(paymentId) &&
+          isValidSyncedPaymentRecord(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (existing().verificationStatus != 'verified' && existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verificationStatus', 'discrepancyFlags', 'verifiedBy', 'verifiedByName', 'verificationNotes', 'notes', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Executive Summons
+      match /summons/{summonsId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(summonsId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(summonsId) &&
+          isValidSyncedSummons(incoming()) &&
+          incoming().id == summonsId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(summonsId) &&
+          isValidSyncedSummons(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'responseType', 'responseNote', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Meeting Requests
+      match /meetings/{meetingId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(meetingId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(meetingId) &&
+          isValidSyncedMeetingRequest(incoming()) &&
+          incoming().id == meetingId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(meetingId) &&
+          isValidSyncedMeetingRequest(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (!(existing().status in ['accepted', 'rejected']) && existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'decisionNotes', 'decidedBy', 'decidedByName', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Synced Technical Maintenance Records
+      match /maintenance/{maintId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(maintId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(maintId) &&
+          isValidSyncedMaintenanceRecord(incoming()) &&
+          incoming().id == maintId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(maintId) &&
+          isValidSyncedMaintenanceRecord(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            (!(existing().status in ['completed', 'rejected']) && existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'actualCost', 'reviewedBy', 'reviewedByName', 'reviewNotes', 'updatedAt'
+            ]))
+          );
+        allow delete: if false;
+      }
+
+      // Append-Only Immutable Audit Logs
+      match /auditLogs/{auditId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(auditId) && canReadWorkspaceData(workspaceId);
+        allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(auditId) &&
+          isValidSyncedAuditLog(incoming()) &&
+          incoming().id == auditId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          canReadWorkspaceData(workspaceId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "IMC — Tibebe Mengistu Authorized Auditors",
+  "description": "Internal Management & Communication System for Tibebe Mengistu Authorized Auditors — organizational communications, leave, expense authorization, payment verification, summons, analytics, and immutable audit logs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
