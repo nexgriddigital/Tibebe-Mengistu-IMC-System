@@ -160,11 +160,13 @@ export function Avatar({
     .map((p) => p[0].toUpperCase())
     .join('');
 
+  const resolvedSrc = src && src.startsWith('/src/assets/') ? `.${src}` : src;
+
   return (
     <div className={`relative inline-flex shrink-0 ${sizeClass}`}>
-      {src && !imgFailed ? (
+      {resolvedSrc && !imgFailed ? (
         <img
-          src={src}
+          src={resolvedSrc}
           alt={name}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}

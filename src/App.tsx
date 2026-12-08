@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { apiFetch, setAuthToken } from './lib/api.ts';
+import { apiFetch, getApiBaseUrl, setAuthToken, setUnauthorizedHandler } from './lib/api.ts';
 import { auth } from './lib/firebase.ts';
 import {
   DEFAULT_FIRM_WORKSPACE_ID,
@@ -40,9 +40,13 @@ import { TechMaintenanceModule } from './components/modules/TechMaintenanceModul
 import { AuditTrailModule, ReportsModule } from './components/modules/ReportsAuditModule.tsx';
 import { SettingsProfileModule, TechAdminModule } from './components/modules/TechAdminModule.tsx';
 
+const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+
 export default function App() {
   const [authStatusLoading, setAuthStatusLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [firmName, setFirmName] = useState('Tibebe Mengistu Authorized Auditors');
   const [session, setSession] = useState<AuthSession | null>(null);
   const [activeModule, setActiveModule] = useState<NavModuleId>('overview');
@@ -98,6 +102,10 @@ export default function App() {
       }>('/api/auth/status');
       setNeedsSetup(res.needsSetup);
       setFirmName(res.firmName);
+      setBackendUnavailable(false);
+    } catch {
+      setNeedsSetup(false);
+      setBackendUnavailable(true);
     } finally {
       setAuthStatusLoading(false);
     }
@@ -141,8 +149,11 @@ export default function App() {
       return;
     }
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    const apiBase = getApiBaseUrl();
+    const wsUrl = apiBase
+      ? `${apiBase.replace(/^http/i, 'ws')}/ws`
+      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
+    const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -434,16 +445,50 @@ export default function App() {
     await apiFetch('/api/notifications/read-all', { method: 'POST' }).catch(() => {});
   }
 
-  function handleLogout() {
+  const handleLogout = useCallback((notice?: string) => {
     setAuthToken(null);
     wsRef.current?.close();
+    wsRef.current = null;
     setSession(null);
     setActiveModule('overview');
-  }
+    if (notice) {
+      setSessionNotice(notice);
+    }
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      handleLogout('Your authentication session has expired. Please sign in again.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
+
+  // Mandatory 60-minute inactivity session timeout
+  useEffect(() => {
+    if (!session) return;
+    let timeoutId = window.setTimeout(() => {
+      handleLogout('Session expired after 60 minutes of inactivity. Please sign in again.');
+    }, IDLE_TIMEOUT_MS);
+
+    const resetIdleTimer = () => {
+      window.clearTimeout(timeoutId);
+      timeoutId = window.setTimeout(() => {
+        handleLogout('Session expired after 60 minutes of inactivity. Please sign in again.');
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    const events = ['pointerdown', 'keydown', 'mousemove', 'scroll', 'touchstart'] as const;
+    events.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+    };
+  }, [session, handleLogout]);
 
   if (authStatusLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-600">
+      <div className="min-h-screen bg-[#050907] flex items-center justify-center text-sm text-emerald-200/85">
         Initializing Tibebe Mengistu IMC Workspace...
       </div>
     );
@@ -454,10 +499,14 @@ export default function App() {
       <AuthScreens
         needsSetup={needsSetup}
         firmName={firmName}
+        backendUnavailable={backendUnavailable}
+        sessionNotice={sessionNotice}
+        onClearSessionNotice={() => setSessionNotice(null)}
         onSetupComplete={() => {
           setNeedsSetup(false);
         }}
         onAuthenticated={(newSession) => {
+          setSessionNotice(null);
           setSession(newSession);
           setActiveModule('overview');
         }}
@@ -634,7 +683,7 @@ export default function App() {
         pendingSummonsCount={pendingSummonsCount}
         onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllRead}
-        onLogout={handleLogout}
+        onLogout={() => handleLogout()}
         cloudConnected={Boolean(cloudUser)}
         cloudSyncing={isCloudSyncing}
         onOpenCloudSync={() => setCloudModalOpen(true)}

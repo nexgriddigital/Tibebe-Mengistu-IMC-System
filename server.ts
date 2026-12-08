@@ -13,6 +13,26 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '4mb' }));
 
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    const allowedEnv = (process.env.ALLOWED_CORS_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const defaultAllowed = ['https://nexgriddigital.github.io'];
+    if (origin && (allowedEnv.includes(origin) || defaultAllowed.includes(origin))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   app.use('/api', createApiRouter());
 
   if (process.env.NODE_ENV === 'production') {

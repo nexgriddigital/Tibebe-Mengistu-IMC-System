@@ -1,4 +1,5 @@
 let inMemoryToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
@@ -6,6 +7,29 @@ export function setAuthToken(token: string | null): void {
 
 export function getAuthToken(): string | null {
   return inMemoryToken;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function getApiBaseUrl(): string {
+  const configured =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
+      ? String(import.meta.env.VITE_API_BASE_URL).trim()
+      : '';
+  return configured.replace(/\/+$/, '');
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const base = getApiBaseUrl();
+  if (!base) {
+    return path;
+  }
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export class ApiError extends Error {
@@ -28,10 +52,18 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(resolveApiUrl(path), {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      'Unable to reach the authentication and database server. Verify the backend server is running or configure VITE_API_BASE_URL.',
+      0
+    );
+  }
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
@@ -39,12 +71,24 @@ export async function apiFetch<T>(
     if (contentType.includes('application/json')) {
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
       if (errBody.error) message = errBody.error;
+    } else if (res.status === 404 || res.status === 405) {
+      message =
+        'Backend API endpoint not found on this static host. Deploy the Node/Express server or set VITE_API_BASE_URL.';
+    }
+    if (res.status === 401 && inMemoryToken && !path.includes('/auth/login') && unauthorizedHandler) {
+      unauthorizedHandler();
     }
     throw new ApiError(message, res.status);
   }
 
   if (contentType.includes('application/json')) {
     return (await res.json()) as T;
+  }
+  if (path.startsWith('/api/') && contentType.includes('text/html')) {
+    throw new ApiError(
+      'Received an HTML response instead of the backend API JSON. Check VITE_API_BASE_URL configuration.',
+      502
+    );
   }
   return (await res.text()) as unknown as T;
 }
@@ -54,7 +98,7 @@ export async function downloadAuthenticatedFile(path: string, fallbackName: stri
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
-  const res = await fetch(path, { headers });
+  const res = await fetch(resolveApiUrl(path), { headers });
   if (!res.ok) {
     throw new ApiError('Failed to download export.', res.status);
   }
