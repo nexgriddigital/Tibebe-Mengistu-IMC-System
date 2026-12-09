@@ -3,6 +3,7 @@ import { signInWithPopup, signOut } from 'firebase/auth';
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -496,8 +497,10 @@ export async function pushLocalBundleToCloud(
     handleFirestoreError(err, OperationType.UPDATE, wsPath);
   }
 
+  const localUserIds = new Set<string>();
   for (const u of bundle.users.slice(0, BLUEPRINT_LIMITS.queryLimit)) {
     const id = sanitizeId(u.id, 'usr');
+    localUserIds.add(id);
     const changed = await upsertCloudDoc(
       ['workspaces', workspaceId, 'staffProfiles', id],
       (c) => buildStaffCloudDoc(u, uid, c),
@@ -505,6 +508,30 @@ export async function pushLocalBundleToCloud(
       isAdminUser
     );
     if (changed) pushedCount += 1;
+  }
+
+  try {
+    const remoteStaffSnap = await getDocs(
+      query(collection(db, 'workspaces', workspaceId, 'staffProfiles'), limit(BLUEPRINT_LIMITS.queryLimit))
+    );
+    for (const remoteDoc of remoteStaffSnap.docs) {
+      const data = remoteDoc.data();
+      if (data?.role === 'tech_advisor') continue;
+      if (!localUserIds.has(remoteDoc.id)) {
+        try {
+          await deleteDoc(remoteDoc.ref);
+          pushedCount += 1;
+        } catch (delErr) {
+          handleFirestoreError(
+            delErr,
+            OperationType.DELETE,
+            `workspaces/${workspaceId}/staffProfiles/${remoteDoc.id}`
+          );
+        }
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/staffProfiles`);
   }
 
   for (const l of bundle.leaves.slice(0, BLUEPRINT_LIMITS.queryLimit)) {

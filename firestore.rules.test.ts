@@ -44,4 +44,5 @@ test('Blueprint regex constraints are strictly mirrored in firestore.rules', () 
   assert.equal(rulesText.includes('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'), true);
   assert.equal(blueprint.entities.WorkspaceConfig.properties.fiscalYear.pattern, '^[0-9]{4}$');
   assert.equal(rulesText.includes('^[0-9]{4}$'), true);
+  assert.equal(rulesText.includes("existing().role != 'tech_advisor'"), true);
 });

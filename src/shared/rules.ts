@@ -96,11 +96,14 @@ export function canAccessModule(
 export function filterVisibleDirectoryUsers(
   users: UserRecord[],
   viewerRole: UserRole,
-  includeSelfForTechAdvisor = false
+  includeHiddenAdmin = false
 ): UserRecord[] {
   return users.filter((u) => {
-    if (u.role === 'tech_advisor' || u.isHiddenFromDirectory) {
-      return viewerRole === 'tech_advisor' && includeSelfForTechAdvisor;
+    if (u.role === 'tech_advisor') {
+      return true;
+    }
+    if (u.isHiddenFromDirectory) {
+      return viewerRole === 'tech_advisor' && includeHiddenAdmin;
     }
     return true;
   });

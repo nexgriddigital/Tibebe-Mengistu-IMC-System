@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Search, UserCheck, UserPlus, UserX } from 'lucide-react';
+import { KeyRound, Search, ShieldCheck, Trash2, UserCheck, UserPlus, UserX } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
-import { ROLE_LABELS, isAdminRole } from '../../shared/rules.ts';
+import {
+  ROLE_LABELS,
+  canDeleteOrDeactivateUser,
+  canModifyUserAccount,
+  isAdminRole,
+} from '../../shared/rules.ts';
 import type { UserRecord, UserRole } from '../../shared/types.ts';
 import { Avatar, LoadingSkeleton, Modal, StatusTag } from '../ui/Primitives.tsx';
 
@@ -34,6 +39,10 @@ export function EmployeesModule({
   // Reset Password Modal
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
+
+  // Remove User Modal
+  const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const isAdmin = isAdminRole(currentUser.role);
 
@@ -120,6 +129,24 @@ export function EmployeesModule({
     }
   }
 
+  async function handleRemoveUser() {
+    if (!deleteTarget) return;
+    setError(null);
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/users/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      setDeleteTarget(null);
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove user account.');
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
@@ -158,12 +185,13 @@ export function EmployeesModule({
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             {[
               { id: 'all', label: 'All Staff' },
               { id: 'employee', label: 'Auditors & Staff' },
               { id: 'receptionist', label: 'Receptionist' },
               { id: 'principal', label: 'Principal' },
+              { id: 'tech_advisor', label: 'Tech Advisor' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -237,40 +265,73 @@ export function EmployeesModule({
                   </td>
                   {isAdmin && (
                     <td className="py-3.5 px-4 text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setResetTarget(u)}
-                          title={`Reset password for ${u.fullName}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-100"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Reset PW</span>
-                        </button>
-                        {u.id !== currentUser.id && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(u)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border rounded-lg ${
-                              u.isActive
-                                ? 'text-rose-700 border-rose-200 hover:bg-rose-50'
-                                : 'text-emerald-800 border-emerald-200 hover:bg-emerald-50'
-                            }`}
-                          >
-                            {u.isActive ? (
+                      {(() => {
+                        const canModify = canModifyUserAccount(currentUser.role, currentUser.id, u).allowed;
+                        const canRemoveOrDeactivate = canDeleteOrDeactivateUser(
+                          currentUser.role,
+                          currentUser.id,
+                          u
+                        ).allowed;
+                        return (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {u.role === 'tech_advisor' && (
+                              <span
+                                title="Tech Advisor Super Administrator cannot be deactivated, downgraded, or deleted"
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 whitespace-nowrap"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>Protected Super Admin</span>
+                              </span>
+                            )}
+                            {canModify && (
+                              <button
+                                type="button"
+                                onClick={() => setResetTarget(u)}
+                                title={`Reset password for ${u.fullName}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-100 whitespace-nowrap"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span>Reset PW</span>
+                              </button>
+                            )}
+                            {canRemoveOrDeactivate && (
                               <>
-                                <UserX className="w-3.5 h-3.5" />
-                                <span>Deactivate</span>
-                              </>
-                            ) : (
-                              <>
-                                <UserCheck className="w-3.5 h-3.5" />
-                                <span>Activate</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleActive(u)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border rounded-lg whitespace-nowrap ${
+                                    u.isActive
+                                      ? 'text-amber-700 border-amber-200 hover:bg-amber-50'
+                                      : 'text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  {u.isActive ? (
+                                    <>
+                                      <UserX className="w-3.5 h-3.5" />
+                                      <span>Deactivate</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserCheck className="w-3.5 h-3.5" />
+                                      <span>Activate</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(u)}
+                                  aria-label={`Remove ${u.fullName}`}
+                                  title={`Permanently remove ${u.fullName}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-50 whitespace-nowrap"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Remove</span>
+                                </button>
                               </>
                             )}
-                          </button>
-                        )}
-                      </div>
+                          </div>
+                        );
+                      })()}
                     </td>
                   )}
                 </tr>
@@ -463,6 +524,46 @@ export function EmployeesModule({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Remove Account Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={`Remove Staff Account · ${deleteTarget?.fullName ?? ''}`}
+        subtitle="Permanently delete this directory account and its personal requests while preserving immutable audit history"
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-900 space-y-1">
+            <p className="font-semibold">
+              Permanent removal of {deleteTarget?.fullName} ({deleteTarget?.username})
+            </p>
+            <p>
+              This action removes login credentials, direct conversations, notifications, and pending personal
+              submissions. Approved audit log trails remain intact for compliance.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleRemoveUser()}
+              className="px-4 py-2 text-sm font-medium text-white bg-rose-700 hover:bg-rose-800 rounded-lg disabled:opacity-50"
+            >
+              {deleting ? 'Removing...' : 'Remove Permanently'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

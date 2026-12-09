@@ -608,7 +608,7 @@ export function createApiRouter(): express.Router {
     const id = newId('usr');
     const now = new Date().toISOString();
     const { hash, salt } = hashPassword(password);
-    const isHidden = role === 'tech_advisor' ? 1 : 0;
+    const isHidden = 0;
 
     db.prepare(`
       INSERT INTO users (
@@ -824,6 +824,96 @@ export function createApiRouter(): express.Router {
     });
 
     res.json({ ok: true });
+  });
+
+  router.delete('/users/:id', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
+    const actor = req.authUser!;
+    const targetId = String(req.params.id);
+    const targetRow = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId) as DbUserRow | undefined;
+    if (!targetRow) {
+      res.status(404).json({ error: 'User account not found.' });
+      return;
+    }
+
+    const target = toPublicUser(targetRow);
+    const check = canDeleteOrDeactivateUser(actor.role, actor.id, target);
+    if (!check.allowed) {
+      res.status(403).json({ error: check.reason || 'This account cannot be removed.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+
+    db.transaction(() => {
+      db.prepare('UPDATE leave_requests SET reviewed_by = NULL WHERE reviewed_by = ?').run(targetId);
+      db.prepare('UPDATE expense_requests SET approved_by = NULL WHERE approved_by = ?').run(targetId);
+      db.prepare('UPDATE payment_records SET verified_by = NULL WHERE verified_by = ?').run(targetId);
+      db.prepare('UPDATE meeting_requests SET decided_by = NULL WHERE decided_by = ?').run(targetId);
+      db.prepare('UPDATE technical_maintenance_records SET reviewed_by = NULL WHERE reviewed_by = ?').run(targetId);
+
+      db.prepare('UPDATE payment_records SET paid_by = ? WHERE paid_by = ?').run(actor.id, targetId);
+      db.prepare('UPDATE expense_attachments SET uploaded_by = ? WHERE uploaded_by = ?').run(actor.id, targetId);
+      db.prepare('UPDATE technical_maintenance_records SET submitted_by = ? WHERE submitted_by = ?').run(
+        actor.id,
+        targetId
+      );
+      db.prepare('UPDATE system_backups SET created_by = ? WHERE created_by = ?').run(actor.id, targetId);
+
+      db.prepare(`
+        DELETE FROM conversations
+        WHERE type = 'direct'
+          AND id IN (SELECT conversation_id FROM conversation_participants WHERE user_id = ?)
+      `).run(targetId);
+      db.prepare('UPDATE conversations SET created_by = ? WHERE created_by = ?').run(actor.id, targetId);
+      db.prepare('DELETE FROM messages WHERE sender_id = ?').run(targetId);
+
+      db.prepare('DELETE FROM summons_responses WHERE respondent_id = ?').run(targetId);
+      db.prepare('DELETE FROM summons WHERE issued_by = ? OR recipient_id = ?').run(targetId, targetId);
+      db.prepare('DELETE FROM meeting_requests WHERE requester_id = ?').run(targetId);
+      db.prepare('DELETE FROM leave_requests WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM expense_requests WHERE requester_id = ?').run(targetId);
+      db.prepare('DELETE FROM notifications WHERE user_id = ?').run(targetId);
+
+      db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+
+      const deletedRaw = getConfigValue('deleted_user_ids', '[]');
+      let deletedList: string[] = [];
+      try {
+        const parsed = JSON.parse(deletedRaw);
+        if (Array.isArray(parsed)) {
+          deletedList = parsed.filter((x): x is string => typeof x === 'string');
+        }
+      } catch {
+        deletedList = [];
+      }
+      if (!deletedList.includes(targetId)) {
+        deletedList.push(targetId);
+      }
+      db.prepare(`
+        INSERT INTO system_config (key, value, updated_by, updated_at)
+        VALUES ('deleted_user_ids', ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      `).run(JSON.stringify(deletedList.slice(-200)), actor.id, now);
+    })();
+
+    writeAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      userRole: actor.role,
+      action: 'USER_REMOVED',
+      module: 'employees',
+      affectedRecord: targetId,
+      previousValue: {
+        username: target.username,
+        fullName: target.fullName,
+        email: target.email,
+        role: target.role,
+        department: target.department,
+      },
+    });
+
+    broadcastEvent({ type: 'data:refresh', module: 'employees' });
+    res.json({ ok: true, removedUserId: targetId });
   });
 
   // ==================== INTERNAL COMMUNICATIONS ====================
@@ -3288,10 +3378,20 @@ export function createApiRouter(): express.Router {
         }
       }
 
-      // 2. Staff Profiles (admins only, never overwrite hidden Tech Advisor or credentials)
+      // 2. Staff Profiles (admins only, never overwrite Tech Advisor, credentials, or locally removed accounts)
       if (admin && Array.isArray(bundle.staffProfiles)) {
+        let deletedIds = new Set<string>();
+        try {
+          const rawDeleted = getConfigValue('deleted_user_ids', '[]');
+          const parsedDeleted = JSON.parse(rawDeleted);
+          if (Array.isArray(parsedDeleted)) {
+            deletedIds = new Set(parsedDeleted.filter((x): x is string => typeof x === 'string'));
+          }
+        } catch {
+          deletedIds = new Set<string>();
+        }
         for (const sp of bundle.staffProfiles) {
-          if (!sp?.id || !sp?.username || sp.role === 'tech_advisor') continue;
+          if (!sp?.id || !sp?.username || sp.role === 'tech_advisor' || deletedIds.has(sp.id)) continue;
           const existing = db
             .prepare('SELECT id, role, full_name, department, job_title, is_active, updated_at FROM users WHERE id = ? OR username = ? COLLATE NOCASE')
             .get(sp.id, sp.username) as

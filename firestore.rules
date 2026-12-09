@@ -452,7 +452,15 @@ service cloud.firestore {
               'username', 'fullName', 'role', 'department', 'jobTitle', 'isActive', 'isHiddenFromDirectory', 'updatedAt'
             ]))
           );
-        allow delete: if false;
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(staffId) &&
+          existing().role != 'tech_advisor' &&
+          canReadWorkspaceData(workspaceId) && (
+            isAdmin() ||
+            isWorkspaceOwner(workspaceId) ||
+            existing().ownerUid == request.auth.uid
+          );
       }
 
       // Synced Leave Requests

@@ -35,7 +35,7 @@ const baseUser = (overrides: Partial<UserRecord>): UserRecord => ({
   ...overrides,
 });
 
-test('Tech Advisor is always hidden from ordinary directory views', () => {
+test('Tech Advisor is visible in firm directory and chat while protected from deletion or modification', () => {
   const users: UserRecord[] = [
     baseUser({ id: 'p1', username: 'Tibebe_M', role: 'principal', fullName: 'Tibebe Mengistu' }),
     baseUser({
@@ -44,7 +44,7 @@ test('Tech Advisor is always hidden from ordinary directory views', () => {
       email: 'Amanuealhailu@gmail.com',
       role: 'tech_advisor',
       fullName: 'Amanueal Getahun',
-      isHiddenFromDirectory: true,
+      isHiddenFromDirectory: false,
     }),
     baseUser({ id: 'r1', username: 'Selamawit_B', role: 'receptionist', fullName: 'Selamawit' }),
     baseUser({ id: 'e1', username: 'Dawit_H', role: 'employee', fullName: 'Dawit' }),
@@ -55,18 +55,28 @@ test('Tech Advisor is always hidden from ordinary directory views', () => {
   const forEmployee = filterVisibleDirectoryUsers(users, 'employee');
   const forTechAdmin = filterVisibleDirectoryUsers(users, 'tech_advisor', true);
 
-  assert.equal(forPrincipal.some((u) => u.role === 'tech_advisor'), false);
-  assert.equal(forReceptionist.some((u) => u.role === 'tech_advisor'), false);
-  assert.equal(forEmployee.some((u) => u.role === 'tech_advisor'), false);
+  assert.equal(forPrincipal.some((u) => u.role === 'tech_advisor'), true);
+  assert.equal(forReceptionist.some((u) => u.role === 'tech_advisor'), true);
+  assert.equal(forEmployee.some((u) => u.role === 'tech_advisor'), true);
   assert.equal(forTechAdmin.some((u) => u.role === 'tech_advisor'), true);
+  assert.equal(
+    canMessageUser({ senderRole: 'employee', recipientRole: 'tech_advisor', employeeToEmployeeEnabled: false }),
+    true
+  );
+  assert.equal(
+    canMessageUser({ senderRole: 'receptionist', recipientRole: 'tech_advisor', employeeToEmployeeEnabled: false }),
+    true
+  );
 });
 
 test('Tech Advisor cannot be modified or deleted by Principal or ordinary roles', () => {
   const techUser = { id: 'ta1', role: 'tech_advisor' as const };
   assert.equal(canModifyUserAccount('principal', 'p1', techUser).allowed, false);
+  assert.equal(canModifyUserAccount('employee', 'e1', techUser).allowed, false);
   assert.equal(canDeleteOrDeactivateUser('principal', 'p1', techUser).allowed, false);
   assert.equal(canDeleteOrDeactivateUser('tech_advisor', 'ta1', techUser).allowed, false);
   assert.equal(canModifyUserAccount('tech_advisor', 'ta1', { id: 'e1', role: 'employee' }).allowed, true);
+  assert.equal(canDeleteOrDeactivateUser('principal', 'p1', { id: 'e1', role: 'employee' }).allowed, true);
 });
 
 test('Tech Advisor has unrestricted access to every module', () => {

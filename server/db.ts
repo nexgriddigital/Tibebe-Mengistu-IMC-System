@@ -298,6 +298,10 @@ export function initDatabase(): void {
       'usr_tech_advisor'
     );
   }
+
+  db.prepare(
+    "UPDATE users SET is_hidden_from_directory = 0 WHERE id = 'usr_tech_advisor' OR role = 'tech_advisor'"
+  ).run();
 }
 
 export function newId(prefix: string): string {
@@ -426,7 +430,7 @@ function seedInitialData(): void {
     null,
     '201862616910152c2759bde6c786580a3f5d3242692ea86c5618ba7c31195120c8ac0b3d60396d2b4c3955c03a98392a0ed89ec6e5b7a82f72d91390745ab56c',
     '22e47c84fd4f649e94050bb1bacb6c24',
-    1,
+    0,
     '["*"]',
     daysAgo(90),
     daysAgo(1)

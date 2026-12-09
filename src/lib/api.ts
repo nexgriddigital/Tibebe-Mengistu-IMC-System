@@ -1,5 +1,23 @@
+import {
+  StaticHttpError,
+  getStaticDownloadFile,
+  handleStaticApiRequest,
+} from './staticBackend.ts';
+
+type BackendMode = 'unknown' | 'express' | 'static';
+
 let inMemoryToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+let backendMode: BackendMode = 'unknown';
+
+export function isStaticModeActive(): boolean {
+  return backendMode === 'static';
+}
+
+export function resetBackendModeForTests(): void {
+  backendMode = 'unknown';
+  inMemoryToken = null;
+}
 
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
@@ -40,10 +58,32 @@ export class ApiError extends Error {
   }
 }
 
+async function runStaticRequest<T>(path: string, options: RequestInit): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (inMemoryToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${inMemoryToken}`);
+  }
+  try {
+    return await handleStaticApiRequest<T>(path, { ...options, headers });
+  } catch (err) {
+    if (err instanceof StaticHttpError) {
+      if (err.status === 401 && inMemoryToken && !path.includes('/auth/login') && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw new ApiError(err.message, err.status);
+    }
+    throw new ApiError(err instanceof Error ? err.message : 'Static request failed.', 500);
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  if (backendMode === 'static') {
+    return runStaticRequest<T>(path, options);
+  }
+
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
     headers.set('Content-Type', 'application/json');
@@ -52,6 +92,9 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
+  const canEngageStaticFallback =
+    backendMode === 'unknown' && !getApiBaseUrl() && path === '/api/auth/status';
+
   let res: Response;
   try {
     res = await fetch(resolveApiUrl(path), {
@@ -59,6 +102,10 @@ export async function apiFetch<T>(
       headers,
     });
   } catch {
+    if (canEngageStaticFallback) {
+      backendMode = 'static';
+      return runStaticRequest<T>(path, options);
+    }
     throw new ApiError(
       'Unable to reach the authentication and database server. Verify the backend server is running or configure VITE_API_BASE_URL.',
       0
@@ -67,6 +114,10 @@ export async function apiFetch<T>(
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
+    if (canEngageStaticFallback && (!contentType.includes('application/json') || res.status === 404 || res.status === 405)) {
+      backendMode = 'static';
+      return runStaticRequest<T>(path, options);
+    }
     let message = `Request failed (${res.status})`;
     if (contentType.includes('application/json')) {
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -82,9 +133,16 @@ export async function apiFetch<T>(
   }
 
   if (contentType.includes('application/json')) {
+    if (path === '/api/auth/status' && backendMode === 'unknown') {
+      backendMode = 'express';
+    }
     return (await res.json()) as T;
   }
   if (path.startsWith('/api/') && contentType.includes('text/html')) {
+    if (canEngageStaticFallback) {
+      backendMode = 'static';
+      return runStaticRequest<T>(path, options);
+    }
     throw new ApiError(
       'Received an HTML response instead of the backend API JSON. Check VITE_API_BASE_URL configuration.',
       502
@@ -94,6 +152,31 @@ export async function apiFetch<T>(
 }
 
 export async function downloadAuthenticatedFile(path: string, fallbackName: string): Promise<void> {
+  if (backendMode === 'static') {
+    const headers = new Headers();
+    if (inMemoryToken) {
+      headers.set('Authorization', `Bearer ${inMemoryToken}`);
+    }
+    try {
+      const file = await getStaticDownloadFile(path, { headers });
+      const blob = new Blob([file.content], { type: file.mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.fileName || fallbackName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return;
+    } catch (err) {
+      if (err instanceof StaticHttpError) {
+        throw new ApiError(err.message, err.status);
+      }
+      throw new ApiError('Failed to download export.', 500);
+    }
+  }
+
   const headers = new Headers();
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);

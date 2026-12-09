@@ -128,7 +128,7 @@ export function TechAdminModule({
             <KpiCard
               label="Total Provisioned Accounts"
               value={allUsers.length}
-              subtext="Includes hidden Super Admin"
+              subtext="Active & deactivated firm accounts"
             />
           </div>
 
@@ -136,7 +136,7 @@ export function TechAdminModule({
             <div className="flex items-center gap-2 text-slate-900 mb-4">
               <ServerCog className="w-4 h-4 text-emerald-800" />
               <h3 className="text-sm font-semibold">
-                Complete Account & Privilege Registry (Including Hidden Accounts)
+                Complete Account & Privilege Registry
               </h3>
             </div>
             <div className="overflow-x-auto">

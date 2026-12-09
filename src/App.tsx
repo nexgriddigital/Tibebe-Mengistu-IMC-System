@@ -4,7 +4,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { apiFetch, getApiBaseUrl, setAuthToken, setUnauthorizedHandler } from './lib/api.ts';
+import {
+  apiFetch,
+  getApiBaseUrl,
+  isStaticModeActive,
+  setAuthToken,
+  setUnauthorizedHandler,
+} from './lib/api.ts';
+import { subscribeStaticMutations } from './lib/staticBackend.ts';
 import { auth } from './lib/firebase.ts';
 import {
   DEFAULT_FIRM_WORKSPACE_ID,
@@ -147,6 +154,19 @@ export default function App() {
       wsRef.current?.close();
       wsRef.current = null;
       return;
+    }
+
+    if (isStaticModeActive()) {
+      setOnlineUserIds([session.user.id]);
+      const unsubStatic = subscribeStaticMutations((moduleName) => {
+        setRefreshSignal((s) => s + 1);
+        if (moduleName !== 'cloud_sync') {
+          setLocalMutationSignal((s) => s + 1);
+        }
+      });
+      return () => {
+        unsubStatic();
+      };
     }
 
     const apiBase = getApiBaseUrl();
